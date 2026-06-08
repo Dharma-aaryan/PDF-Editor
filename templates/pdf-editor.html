@@ -1,0 +1,1088 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>PDF Editor</title>
+<script src="https://cdnjs.cloudflare.com/ajax/libs/pdf.js/3.11.174/pdf.min.js"></script>
+<script src="https://cdnjs.cloudflare.com/ajax/libs/fabric.js/5.3.0/fabric.min.js"></script>
+<script src="https://unpkg.com/pdf-lib@1.17.1/dist/pdf-lib.min.js"></script>
+<style>
+* { box-sizing: border-box; margin: 0; padding: 0; }
+body { font-family: -apple-system, BlinkMacSystemFont, 'Segoe UI', sans-serif; background: #1a1a2e; color: #eee; height: 100vh; display: flex; flex-direction: column; overflow: hidden; }
+
+#topbar { background: #16213e; border-bottom: 1px solid #0f3460; padding: 8px 16px; display: flex; align-items: center; gap: 12px; flex-shrink: 0; z-index: 100; }
+#topbar h1 { font-size: 16px; font-weight: 700; color: #e94560; margin-right: 4px; white-space: nowrap; }
+.sep { width: 1px; height: 28px; background: #0f3460; flex-shrink: 0; }
+
+#toolbar { background: #16213e; border-bottom: 1px solid #0f3460; padding: 6px 12px; display: flex; align-items: center; gap: 4px; flex-wrap: wrap; flex-shrink: 0; }
+.tool-group { display: flex; align-items: center; gap: 2px; padding: 0 4px; border-right: 1px solid #0f3460; }
+.tool-group:last-child { border-right: none; }
+.tool-btn { background: transparent; border: 1px solid transparent; color: #aaa; padding: 5px 9px; border-radius: 6px; cursor: pointer; font-size: 13px; display: flex; align-items: center; gap: 4px; white-space: nowrap; transition: all 0.15s; }
+.tool-btn:hover { background: #0f3460; color: #fff; border-color: #e94560; }
+.tool-btn.active { background: #e94560; color: #fff; border-color: #e94560; }
+.tool-btn svg { width: 15px; height: 15px; flex-shrink: 0; }
+
+.prop-row { display: flex; align-items: center; gap: 5px; font-size: 12px; color: #aaa; }
+.prop-row input[type=color] { width: 26px; height: 26px; border: none; border-radius: 4px; cursor: pointer; padding: 2px; background: #0f3460; }
+.prop-row input[type=range] { width: 70px; accent-color: #e94560; }
+.prop-row select { background: #0f3460; border: 1px solid #1a4080; color: #eee; padding: 3px 5px; border-radius: 4px; font-size: 12px; }
+.prop-row input[type=number] { background: #0f3460; border: 1px solid #1a4080; color: #eee; padding: 3px 5px; border-radius: 4px; font-size: 12px; width: 48px; }
+
+#main { display: flex; flex: 1; overflow: hidden; }
+
+#pages-panel { width: 120px; background: #0d1b2a; border-right: 1px solid #0f3460; overflow-y: auto; flex-shrink: 0; padding: 8px; display: flex; flex-direction: column; gap: 8px; }
+.page-thumb { cursor: pointer; border: 2px solid transparent; border-radius: 4px; overflow: hidden; background: #fff; transition: border-color 0.15s; }
+.page-thumb.active { border-color: #e94560; }
+.page-thumb canvas { width: 100% !important; height: auto !important; display: block; }
+.page-label { text-align: center; font-size: 10px; color: #666; margin-top: 2px; }
+
+#canvas-area { flex: 1; overflow: auto; background: #12121f; display: flex; flex-direction: column; align-items: center; padding: 20px; gap: 16px; }
+.page-wrapper { position: relative; box-shadow: 0 8px 32px rgba(0,0,0,0.6); }
+
+#right-panel { width: 190px; background: #0d1b2a; border-left: 1px solid #0f3460; overflow-y: auto; flex-shrink: 0; padding: 12px; font-size: 12px; }
+#right-panel h3 { font-size: 10px; text-transform: uppercase; letter-spacing: 1px; color: #555; margin-bottom: 6px; margin-top: 12px; }
+#right-panel h3:first-child { margin-top: 0; }
+.prop-field { margin-bottom: 7px; }
+.prop-field label { display: block; color: #777; margin-bottom: 2px; font-size: 11px; }
+.prop-field input, .prop-field select { width: 100%; background: #0f3460; border: 1px solid #1a4080; color: #eee; padding: 4px 6px; border-radius: 4px; font-size: 12px; }
+.prop-field input[type=color] { height: 28px; padding: 2px; cursor: pointer; }
+#no-selection { color: #444; font-size: 11px; text-align: center; margin-top: 20px; line-height: 1.5; }
+
+/* Tip box */
+.tip-box { background: #0a1628; border: 1px solid #1a3060; border-radius: 6px; padding: 8px; margin-top: 8px; font-size: 11px; color: #5a7aa0; line-height: 1.5; }
+.tip-box b { color: #7aaad0; }
+
+#dropzone { position: fixed; inset: 0; background: rgba(10,10,30,0.97); display: flex; flex-direction: column; align-items: center; justify-content: center; z-index: 1000; gap: 16px; }
+#dropzone.hidden { display: none; }
+#dropzone-inner { border: 3px dashed #e94560; border-radius: 16px; padding: 60px 80px; text-align: center; cursor: pointer; transition: background 0.2s; }
+#dropzone-inner:hover, #dropzone-inner.drag-over { background: rgba(233,69,96,0.1); }
+#dropzone-inner svg { width: 64px; height: 64px; color: #e94560; margin-bottom: 16px; }
+#dropzone-inner h2 { font-size: 22px; margin-bottom: 8px; }
+#dropzone-inner p { color: #888; font-size: 14px; }
+#file-input { display: none; }
+.btn-primary { background: #e94560; color: #fff; border: none; padding: 12px 28px; border-radius: 8px; font-size: 15px; cursor: pointer; font-weight: 600; transition: background 0.15s; }
+.btn-primary:hover { background: #c73652; }
+
+#loading { position: fixed; inset: 0; background: rgba(10,10,30,0.95); display: flex; flex-direction: column; align-items: center; justify-content: center; z-index: 999; gap: 16px; }
+#loading.hidden { display: none; }
+.spinner { width: 48px; height: 48px; border: 4px solid #0f3460; border-top-color: #e94560; border-radius: 50%; animation: spin 0.8s linear infinite; }
+@keyframes spin { to { transform: rotate(360deg); } }
+#loading-text { color: #aaa; font-size: 14px; }
+
+#statusbar { background: #0d1b2a; border-top: 1px solid #0f3460; padding: 4px 12px; display: flex; align-items: center; gap: 16px; font-size: 11px; color: #555; flex-shrink: 0; }
+#statusbar span b { color: #999; }
+
+#toast { position: fixed; bottom: 40px; left: 50%; transform: translateX(-50%); background: #e94560; color: #fff; padding: 10px 20px; border-radius: 8px; font-size: 13px; z-index: 9999; opacity: 0; transition: opacity 0.3s; pointer-events: none; }
+#toast.show { opacity: 1; }
+
+#zoom-display { color: #aaa; font-size: 12px; min-width: 40px; text-align: center; }
+</style>
+</head>
+<body>
+
+<!-- DROP ZONE -->
+<div id="dropzone">
+  <div id="dropzone-inner">
+    <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.5">
+      <path stroke-linecap="round" stroke-linejoin="round" d="M19.5 14.25v-2.625a3.375 3.375 0 00-3.375-3.375h-1.5A1.125 1.125 0 0113.5 7.125v-1.5a3.375 3.375 0 00-3.375-3.375H8.25m0 12.75h7.5m-7.5 3H12M10.5 2.25H5.625c-.621 0-1.125.504-1.125 1.125v17.25c0 .621.504 1.125 1.125 1.125h12.75c.621 0 1.125-.504 1.125-1.125V11.25a9 9 0 00-9-9z"/>
+    </svg>
+    <h2>Open a PDF</h2>
+    <p>Drop your PDF here or click to browse</p>
+  </div>
+  <button class="btn-primary" onclick="document.getElementById('file-input').click()">Choose PDF File</button>
+  <input type="file" id="file-input" accept=".pdf,application/pdf">
+</div>
+
+<!-- LOADING -->
+<div id="loading" class="hidden">
+  <div class="spinner"></div>
+  <div id="loading-text">Loading PDF...</div>
+</div>
+
+<!-- TOP BAR -->
+<div id="topbar">
+  <h1>PDF Editor</h1>
+  <div class="sep"></div>
+  <button class="tool-btn" onclick="openNewPDF()">
+    <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path stroke-linecap="round" stroke-linejoin="round" d="M3 7v10a2 2 0 002 2h14a2 2 0 002-2V9a2 2 0 00-2-2h-6l-2-2H5a2 2 0 00-2 2z"/></svg>
+    Open
+  </button>
+  <button class="tool-btn" onclick="exportPDF()" style="color:#4ade80;border-color:#4ade80">
+    <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path stroke-linecap="round" stroke-linejoin="round" d="M4 16v1a3 3 0 003 3h10a3 3 0 003-3v-1m-4-4l-4 4m0 0l-4-4m4 4V4"/></svg>
+    Export PDF
+  </button>
+  <div class="sep"></div>
+  <button class="tool-btn" onclick="undoAction()" title="Ctrl+Z">
+    <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path stroke-linecap="round" stroke-linejoin="round" d="M9 15L3 9m0 0l6-6M3 9h12a6 6 0 010 12h-3"/></svg>
+    Undo
+  </button>
+  <button class="tool-btn" onclick="redoAction()" title="Ctrl+Y">
+    <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path stroke-linecap="round" stroke-linejoin="round" d="M15 15l6-6m0 0l-6-6m6 6H9a6 6 0 000 12h3"/></svg>
+    Redo
+  </button>
+  <div class="sep"></div>
+  <div class="prop-row">
+    <button class="tool-btn" onclick="zoomOut()">−</button>
+    <span id="zoom-display">100%</span>
+    <button class="tool-btn" onclick="zoomIn()">+</button>
+    <button class="tool-btn" onclick="zoomReset()">Fit</button>
+  </div>
+</div>
+
+<!-- TOOLBAR -->
+<div id="toolbar">
+  <div class="tool-group">
+    <button class="tool-btn active" id="btn-select" onclick="setTool('select')" title="Select (V)">
+      <svg viewBox="0 0 24 24" fill="currentColor"><path d="M4 0L4 14L7 11L9.5 17L11.5 16L9 10L13 10Z"/></svg> Select
+    </button>
+  </div>
+  <div class="tool-group">
+    <button class="tool-btn" id="btn-text" onclick="setTool('text')" title="Add new text (T)">
+      <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><polyline points="4 7 4 4 20 4 20 7"/><line x1="9" y1="20" x2="15" y2="20"/><line x1="12" y1="4" x2="12" y2="20"/></svg> Add Text
+    </button>
+    <button class="tool-btn" id="btn-edittext" onclick="setTool('edittext')" title="Edit existing PDF text (E) — hover over text, double-click to edit" style="border-color:#a78bfa;color:#a78bfa">
+      <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path stroke-linecap="round" stroke-linejoin="round" d="M11 5H6a2 2 0 00-2 2v11a2 2 0 002 2h11a2 2 0 002-2v-5m-1.414-9.414a2 2 0 112.828 2.828L11.828 15H9v-2.828l8.586-8.586z"/></svg> Edit PDF Text
+    </button>
+  </div>
+  <div class="tool-group">
+    <button class="tool-btn" id="btn-highlight" onclick="setTool('highlight')" title="Highlight (H)">
+      <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M9 7H6a2 2 0 00-2 2v9a2 2 0 002 2h9a2 2 0 002-2v-3"/><path d="M9 15l9.5-9.5a1.5 1.5 0 00-2.12-2.12L7 13v2h2z"/></svg> Highlight
+    </button>
+    <button class="tool-btn" id="btn-whiteout" onclick="setTool('whiteout')" title="Whiteout / Cover (W)">
+      <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><rect x="3" y="3" width="18" height="18" rx="2"/><line x1="9" y1="9" x2="15" y2="15"/><line x1="15" y1="9" x2="9" y2="15"/></svg> Whiteout
+    </button>
+  </div>
+  <div class="tool-group">
+    <button class="tool-btn" id="btn-draw" onclick="setTool('draw')" title="Freehand draw (D)">
+      <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M3 17.25V21h3.75L17.81 9.94l-3.75-3.75L3 17.25zM20.71 7.04a1 1 0 000-1.41l-2.34-2.34a1 1 0 00-1.41 0l-1.83 1.83 3.75 3.75 1.83-1.83z"/></svg> Draw
+    </button>
+    <button class="tool-btn" id="btn-rect" onclick="setTool('rect')" title="Rectangle (R)">
+      <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><rect x="3" y="5" width="18" height="14" rx="2"/></svg> Rect
+    </button>
+    <button class="tool-btn" id="btn-ellipse" onclick="setTool('ellipse')" title="Ellipse">
+      <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><ellipse cx="12" cy="12" rx="9" ry="6"/></svg> Ellipse
+    </button>
+    <button class="tool-btn" id="btn-line" onclick="setTool('line')" title="Line">
+      <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><line x1="4" y1="20" x2="20" y2="4"/></svg> Line
+    </button>
+  </div>
+  <div class="tool-group">
+    <button class="tool-btn" id="btn-image" onclick="document.getElementById('img-input').click()" title="Insert image (I)">
+      <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><rect x="3" y="3" width="18" height="18" rx="2"/><circle cx="8.5" cy="8.5" r="1.5"/><path stroke-linecap="round" d="M21 15l-5-5L5 21"/></svg> Image
+    </button>
+    <input type="file" id="img-input" accept="image/*" style="display:none" onchange="insertImage(this)">
+  </div>
+  <div class="tool-group">
+    <button class="tool-btn" id="btn-erase" onclick="setTool('erase')" title="Delete object (X / Del)">
+      <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><polyline points="3 6 5 6 21 6"/><path d="M19 6l-1 14a2 2 0 01-2 2H8a2 2 0 01-2-2L5 6"/><path d="M10 11v6M14 11v6"/></svg> Delete
+    </button>
+  </div>
+  <div class="sep"></div>
+  <div class="prop-row">
+    <span>Stroke:</span><input type="color" id="stroke-color" value="#000000" onchange="updatePropFromToolbar()">
+    <span>Fill:</span><input type="color" id="fill-color" value="#ffffff" onchange="updatePropFromToolbar()">
+    <input type="checkbox" id="no-fill" checked onchange="updatePropFromToolbar()" title="Transparent fill">
+    <label for="no-fill" style="font-size:11px;color:#777">None</label>
+    <span>Px:</span><input type="range" id="stroke-width" min="1" max="20" value="2" oninput="updatePropFromToolbar()">
+    <span id="sw-val" style="min-width:16px">2</span>
+  </div>
+  <div class="sep"></div>
+  <div class="prop-row">
+    <select id="font-family" onchange="updatePropFromToolbar()">
+      <option>Arial</option><option>Times New Roman</option><option>Courier New</option>
+      <option>Georgia</option><option>Verdana</option><option>Helvetica</option>
+    </select>
+    <input type="number" id="font-size" value="18" min="6" max="200" onchange="updatePropFromToolbar()">
+    <input type="color" id="text-color" value="#000000" onchange="updatePropFromToolbar()" title="Text color">
+    <button class="tool-btn" id="bold-btn" onclick="toggleBold()" style="font-weight:700">B</button>
+    <button class="tool-btn" id="italic-btn" onclick="toggleItalic()" style="font-style:italic">I</button>
+  </div>
+  <div class="sep"></div>
+  <div class="prop-row">
+    <span>Opacity:</span>
+    <input type="range" id="opacity-slider" min="10" max="100" value="100" oninput="updateOpacity(this.value)">
+    <span id="op-val">100%</span>
+  </div>
+</div>
+
+<!-- MAIN -->
+<div id="main">
+  <div id="pages-panel"></div>
+  <div id="canvas-area"><div id="pages-container"></div></div>
+  <div id="right-panel">
+    <h3>Selection</h3>
+    <div id="no-selection">Nothing selected.</div>
+    <div id="selection-props" style="display:none">
+      <div class="prop-field"><label>X</label><input type="number" id="prop-x" onchange="applyProp('left',this.value)"></div>
+      <div class="prop-field"><label>Y</label><input type="number" id="prop-y" onchange="applyProp('top',this.value)"></div>
+      <div class="prop-field"><label>Width</label><input type="number" id="prop-w" readonly></div>
+      <div class="prop-field"><label>Height</label><input type="number" id="prop-h" readonly></div>
+      <div class="prop-field"><label>Rotation (°)</label><input type="number" id="prop-rot" onchange="applyProp('angle',this.value)"></div>
+      <div class="prop-field" id="prop-fill-group"><label>Fill</label><input type="color" id="prop-fill" onchange="applyProp('fill',this.value)"></div>
+      <div class="prop-field" id="prop-stroke-group"><label>Stroke</label><input type="color" id="prop-stroke" onchange="applyProp('stroke',this.value)"></div>
+      <div class="prop-field"><label>Opacity (%)</label><input type="number" id="prop-opacity" min="0" max="100" onchange="applyOpacityProp(this.value)"></div>
+    </div>
+
+    <h3>Tips</h3>
+    <div class="tip-box">
+      <b>Edit existing text:</b><br>
+      1. Click <b style="color:#a78bfa">Edit PDF Text</b> tool<br>
+      2. Hover over any text — it highlights blue<br>
+      3. Double-click to start editing<br>
+      4. Press Escape when done<br><br>
+      <b>Add new text:</b> Use <b>Add Text</b> tool and click anywhere.<br><br>
+      <b>Cover text:</b> Use <b>Whiteout</b> to draw a white box over content.
+    </div>
+
+    <h3>Page</h3>
+    <div id="page-info" style="color:#555;font-size:11px">No PDF loaded</div>
+  </div>
+</div>
+
+<!-- STATUS BAR -->
+<div id="statusbar">
+  <span id="status-tool">Tool: <b>Select</b></span>
+  <span id="status-page">Page: <b>—</b></span>
+  <span id="status-objects">Objects: <b>0</b></span>
+  <span id="status-msg" style="margin-left:auto;color:#e94560"></span>
+</div>
+
+<div id="toast"></div>
+
+<script>
+// =====================================================================
+// GLOBALS
+// =====================================================================
+pdfjsLib.GlobalWorkerOptions.workerSrc = 'https://cdnjs.cloudflare.com/ajax/libs/pdf.js/3.11.174/pdf.worker.min.js';
+
+const RENDER_SCALE = 1.5;
+
+let pdfDoc = null;
+let pdfBytes = null;
+let canvases = [];
+let pageWrappers = [];
+let pdfPages = [];     // PDF.js page objects per page
+let viewports = [];    // viewports per page
+let currentPage = 0;
+let zoom = 1.0;
+let currentTool = 'select';
+let isBold = false;
+let isItalic = false;
+let drawStartX, drawStartY, drawShape = null;
+let isDrawingShape = false;
+let undoStacks = [];
+let redoStacks = [];
+
+// =====================================================================
+// DROP ZONE
+// =====================================================================
+const dropzone = document.getElementById('dropzone');
+const dropzoneInner = document.getElementById('dropzone-inner');
+const fileInput = document.getElementById('file-input');
+
+dropzoneInner.addEventListener('click', () => fileInput.click());
+dropzoneInner.addEventListener('dragover', e => { e.preventDefault(); dropzoneInner.classList.add('drag-over'); });
+dropzoneInner.addEventListener('dragleave', () => dropzoneInner.classList.remove('drag-over'));
+dropzoneInner.addEventListener('drop', e => {
+  e.preventDefault();
+  dropzoneInner.classList.remove('drag-over');
+  const file = e.dataTransfer.files[0];
+  if (file && file.type === 'application/pdf') loadPDFFile(file);
+  else showToast('Please drop a PDF file');
+});
+fileInput.addEventListener('change', e => { if (e.target.files[0]) loadPDFFile(e.target.files[0]); });
+
+function openNewPDF() { fileInput.click(); }
+
+// =====================================================================
+// LOAD PDF
+// =====================================================================
+async function loadPDFFile(file) {
+  showLoading('Loading PDF...');
+  try {
+    // Keep a safe Uint8Array copy — ArrayBuffer gets neutered after pdf.js transfers it to worker
+    const raw = await file.arrayBuffer();
+    pdfBytes = new Uint8Array(raw).slice();
+    pdfDoc = await pdfjsLib.getDocument({ data: pdfBytes.slice() }).promise;
+
+    document.getElementById('pages-container').innerHTML = '';
+    document.getElementById('pages-panel').innerHTML = '';
+    canvases = []; pageWrappers = []; pdfPages = []; viewports = [];
+    undoStacks = []; redoStacks = [];
+
+    const n = pdfDoc.numPages;
+    document.getElementById('page-info').textContent = `${n} page${n > 1 ? 's' : ''}`;
+
+    for (let i = 1; i <= n; i++) {
+      updateLoadingText(`Rendering page ${i} of ${n}...`);
+      await renderPage(i);
+    }
+
+    dropzone.classList.add('hidden');
+    currentPage = 0;
+    highlightPage(0);
+    updateStatus();
+    showToast('PDF loaded — hover over text to edit it!');
+  } catch (err) {
+    console.error(err);
+    showToast('Error: ' + err.message);
+  } finally {
+    hideLoading();
+  }
+}
+
+async function renderPage(pageNum) {
+  const page = await pdfDoc.getPage(pageNum);
+  const viewport = page.getViewport({ scale: RENDER_SCALE });
+  const W = Math.floor(viewport.width);
+  const H = Math.floor(viewport.height);
+  const pageIdx = pageNum - 1;
+
+  pdfPages.push(page);
+  viewports.push(viewport);
+
+  // Wrapper
+  const wrapper = document.createElement('div');
+  wrapper.className = 'page-wrapper';
+  wrapper.style.width = W + 'px';
+  wrapper.style.height = H + 'px';
+  wrapper.dataset.page = pageIdx;
+  document.getElementById('pages-container').appendChild(wrapper);
+  pageWrappers.push(wrapper);
+
+  // Background (PDF render)
+  const bgCanvas = document.createElement('canvas');
+  bgCanvas.width = W; bgCanvas.height = H;
+  Object.assign(bgCanvas.style, { position:'absolute', top:'0', left:'0', pointerEvents:'none' });
+  wrapper.appendChild(bgCanvas);
+  await page.render({ canvasContext: bgCanvas.getContext('2d'), viewport }).promise;
+
+  // Fabric canvas
+  const fabricEl = document.createElement('canvas');
+  fabricEl.width = W; fabricEl.height = H;
+  Object.assign(fabricEl.style, { position:'absolute', top:'0', left:'0' });
+  wrapper.appendChild(fabricEl);
+
+  const fc = new fabric.Canvas(fabricEl, { width: W, height: H, selection: true, preserveObjectStacking: true });
+  undoStacks.push([]);
+  redoStacks.push([]);
+  canvases.push(fc);
+
+  // Thumbnail
+  const thumbC = document.createElement('div');
+  thumbC.className = 'page-thumb';
+  thumbC.dataset.page = pageIdx;
+  thumbC.onclick = () => scrollToPage(pageIdx);
+  const thumbVP = page.getViewport({ scale: 0.2 });
+  const thumbEl = document.createElement('canvas');
+  thumbEl.width = Math.floor(thumbVP.width);
+  thumbEl.height = Math.floor(thumbVP.height);
+  await page.render({ canvasContext: thumbEl.getContext('2d'), viewport: thumbVP }).promise;
+  thumbC.appendChild(thumbEl);
+  const lbl = document.createElement('div');
+  lbl.className = 'page-label';
+  lbl.textContent = `Page ${pageNum}`;
+  thumbC.appendChild(lbl);
+  document.getElementById('pages-panel').appendChild(thumbC);
+
+  setupCanvasEvents(fc, pageIdx);
+
+  // Extract and overlay text
+  updateLoadingText(`Extracting text from page ${pageNum}...`);
+  await extractTextOverlays(page, fc, viewport, pageIdx);
+}
+
+// =====================================================================
+// TEXT EXTRACTION & OVERLAY
+// =====================================================================
+async function extractTextOverlays(page, fc, viewport, pageIdx) {
+  try {
+    const textContent = await page.getTextContent({ includeMarkedContent: false });
+    const styles = textContent.styles || {};
+    const items = textContent.items.filter(item => item.str && item.str.trim().length > 0);
+    if (!items.length) return;
+
+    // Map each item to canvas coordinates
+    const mapped = items.map(item => {
+      // Baseline position in canvas coords
+      const [cx, cy] = pdfjsLib.Util.applyTransform(
+        [item.transform[4], item.transform[5]],
+        viewport.transform
+      );
+      // Font size: from transform matrix, scaled to canvas
+      const fontSizePDF = Math.hypot(item.transform[0], item.transform[1]) || 12;
+      const fontSizeCanvas = fontSizePDF * RENDER_SCALE;
+      // Width in canvas pixels
+      const widthCanvas = Math.abs(item.width) * RENDER_SCALE;
+
+      const style = styles[item.fontName] || {};
+      let fontFamily = (style.fontFamily || 'Arial').split(',')[0].trim().replace(/['"]/g, '');
+      if (!fontFamily) fontFamily = 'Arial';
+
+      return {
+        cx, cy,
+        text: item.str,
+        fontSize: fontSizeCanvas,
+        width: widthCanvas,
+        fontFamily,
+      };
+    });
+
+    // Group into blocks (same baseline ± tolerance, close together horizontally)
+    const blocks = groupIntoBlocks(mapped);
+
+    // Create Fabric overlay per block
+    for (const block of blocks) {
+      if (block.length === 0) continue;
+      createTextOverlay(fc, block, pageIdx);
+    }
+
+    fc.renderAll();
+  } catch (e) {
+    console.warn('Text extraction error (page may be image-based):', e);
+  }
+}
+
+function groupIntoBlocks(items) {
+  if (!items.length) return [];
+
+  // Sort top-to-bottom, left-to-right
+  items.sort((a, b) => (a.cy - b.cy) || (a.cx - b.cx));
+
+  // Group by baseline Y (within 40% of font size = same line)
+  const lines = [];
+  for (const item of items) {
+    let placed = false;
+    for (const line of lines) {
+      if (Math.abs(item.cy - line.refY) < line.fontSize * 0.45) {
+        line.items.push(item);
+        placed = true;
+        break;
+      }
+    }
+    if (!placed) lines.push({ refY: item.cy, fontSize: item.fontSize, items: [item] });
+  }
+
+  // Within each line, sub-group by horizontal proximity
+  const blocks = [];
+  for (const line of lines) {
+    line.items.sort((a, b) => a.cx - b.cx);
+    let cur = [line.items[0]];
+    for (let i = 1; i < line.items.length; i++) {
+      const prev = line.items[i - 1];
+      const curr = line.items[i];
+      const gap = curr.cx - (prev.cx + prev.width);
+      // Allow gap up to 3x font size (handles word spaces)
+      if (gap < prev.fontSize * 3) {
+        cur.push(curr);
+      } else {
+        blocks.push(cur);
+        cur = [curr];
+      }
+    }
+    blocks.push(cur);
+  }
+
+  return blocks;
+}
+
+function createTextOverlay(fc, blockItems, pageIdx) {
+  const first = blockItems[0];
+  const last = blockItems[blockItems.length - 1];
+  const text = blockItems.map(i => i.text).join('');
+  const fontSize = Math.max(6, Math.round(first.fontSize));
+  const fontFamily = first.fontFamily;
+
+  // Top of text box = baseline - ascender (≈ 85% of font size)
+  const x = first.cx;
+  const topY = first.cy - fontSize * 0.85;
+
+  // Approximate width: span from first.cx to last.cx + last.width
+  const approxWidth = Math.max((last.cx + last.width) - first.cx, fontSize * text.length * 0.5);
+
+  const itext = new fabric.IText(text, {
+    left: x,
+    top: topY,
+    fontSize,
+    fontFamily,
+    fill: 'transparent',            // invisible — PDF background shows through
+    backgroundColor: 'transparent',
+    selectable: true,
+    hasControls: false,
+    hasBorders: true,
+    borderColor: 'transparent',
+    editable: true,
+    lockScalingX: true,
+    lockScalingY: true,
+    lockMovementX: true,
+    lockMovementY: true,
+    data: {
+      type: 'original-text',
+      originalText: text,
+      modified: false,
+    },
+  });
+
+  fc.add(itext);
+  // Push overlays to the back so user objects are always on top
+  fc.sendToBack(itext);
+}
+
+// =====================================================================
+// CANVAS EVENTS
+// =====================================================================
+function setupCanvasEvents(fc, pageIdx) {
+
+  // ── Hover highlight for text overlays (only in edittext / select tool) ──
+  fc.on('mouse:over', opt => {
+    const obj = opt.target;
+    if (!obj || !obj.data || obj.data.type !== 'original-text') return;
+    if (obj.data.modified) return; // already showing edited state
+    if (currentTool === 'edittext' || currentTool === 'select') {
+      obj.set({ borderColor: '#7c6fef', backgroundColor: 'rgba(124,111,239,0.12)' });
+      fc.renderAll();
+    }
+  });
+
+  fc.on('mouse:out', opt => {
+    const obj = opt.target;
+    if (!obj || !obj.data || obj.data.type !== 'original-text') return;
+    if (obj.data.modified) return;
+    obj.set({ borderColor: 'transparent', backgroundColor: 'transparent' });
+    fc.renderAll();
+  });
+
+  // ── Text editing events (canvas-level, survives undo/redo) ──
+  fc.on('text:editing:entered', opt => {
+    const obj = opt.target;
+    if (!obj || !obj.data || obj.data.type !== 'original-text') return;
+    // Reveal the text with white backing
+    obj.set({
+      fill: '#000000',
+      backgroundColor: 'rgba(255,255,255,0.97)',
+      borderColor: '#e94560',
+    });
+    fc.renderAll();
+  });
+
+  fc.on('text:editing:exited', opt => {
+    const obj = opt.target;
+    if (!obj || !obj.data || obj.data.type !== 'original-text') return;
+    if (obj.text !== obj.data.originalText) {
+      // Mark as modified — keep visible with white background
+      obj.data.modified = true;
+      obj.set({ fill: '#000000', backgroundColor: 'rgba(255,255,255,0.98)', borderColor: 'transparent' });
+    } else {
+      // Reverted to original — go back to transparent
+      obj.data.modified = false;
+      obj.set({ fill: 'transparent', backgroundColor: 'transparent', borderColor: 'transparent' });
+    }
+    fc.renderAll();
+    pushUndo(pageIdx);
+    updateObjectCount();
+  });
+
+  // ── Mouse down: tool handling ──
+  fc.on('mouse:down', opt => {
+    currentPage = pageIdx;
+    highlightPage(pageIdx);
+
+    const pointer = fc.getPointer(opt.e);
+
+    if (currentTool === 'text') {
+      // Add a new text box (only if not clicking an existing object)
+      if (!opt.target) addNewText(fc, pointer.x, pointer.y, pageIdx);
+
+    } else if (currentTool === 'edittext') {
+      // In edittext mode, clicks on non-overlay objects use select behaviour
+      if (opt.target && opt.target.data && opt.target.data.type === 'original-text') {
+        // Fabric handles selection; user double-clicks to edit
+      } else if (!opt.target) {
+        // Clicked empty space → switch to select
+      }
+
+    } else if (currentTool === 'highlight') {
+      drawStartX = pointer.x; drawStartY = pointer.y; isDrawingShape = true;
+      const rect = new fabric.Rect({ left: pointer.x, top: pointer.y, width: 1, height: 1, fill: 'rgba(255,230,0,0.38)', stroke: 'transparent', selectable: false, evented: false });
+      fc.add(rect); drawShape = rect;
+
+    } else if (currentTool === 'whiteout') {
+      drawStartX = pointer.x; drawStartY = pointer.y; isDrawingShape = true;
+      const rect = new fabric.Rect({ left: pointer.x, top: pointer.y, width: 1, height: 1, fill: '#ffffff', stroke: '#ccc', strokeWidth: 0.5, selectable: false, evented: false });
+      fc.add(rect); drawShape = rect;
+
+    } else if (currentTool === 'rect') {
+      drawStartX = pointer.x; drawStartY = pointer.y; isDrawingShape = true;
+      const fill = document.getElementById('no-fill').checked ? 'transparent' : document.getElementById('fill-color').value;
+      const rect = new fabric.Rect({ left: pointer.x, top: pointer.y, width: 1, height: 1, fill, stroke: document.getElementById('stroke-color').value, strokeWidth: parseInt(document.getElementById('stroke-width').value), selectable: false, evented: false });
+      fc.add(rect); drawShape = rect;
+
+    } else if (currentTool === 'ellipse') {
+      drawStartX = pointer.x; drawStartY = pointer.y; isDrawingShape = true;
+      const fill = document.getElementById('no-fill').checked ? 'transparent' : document.getElementById('fill-color').value;
+      const ell = new fabric.Ellipse({ left: pointer.x, top: pointer.y, rx: 1, ry: 1, fill, stroke: document.getElementById('stroke-color').value, strokeWidth: parseInt(document.getElementById('stroke-width').value), selectable: false, evented: false });
+      fc.add(ell); drawShape = ell;
+
+    } else if (currentTool === 'line') {
+      drawStartX = pointer.x; drawStartY = pointer.y; isDrawingShape = true;
+      const ln = new fabric.Line([pointer.x, pointer.y, pointer.x, pointer.y], { stroke: document.getElementById('stroke-color').value, strokeWidth: parseInt(document.getElementById('stroke-width').value), selectable: false, evented: false });
+      fc.add(ln); drawShape = ln;
+    }
+  });
+
+  fc.on('mouse:move', opt => {
+    if (!isDrawingShape || !drawShape) return;
+    const p = fc.getPointer(opt.e);
+    if (currentTool === 'rect' || currentTool === 'highlight' || currentTool === 'whiteout') {
+      drawShape.set({ left: Math.min(drawStartX, p.x), top: Math.min(drawStartY, p.y), width: Math.abs(p.x - drawStartX), height: Math.abs(p.y - drawStartY) });
+    } else if (currentTool === 'ellipse') {
+      drawShape.set({ left: Math.min(drawStartX, p.x), top: Math.min(drawStartY, p.y), rx: Math.abs(p.x - drawStartX) / 2, ry: Math.abs(p.y - drawStartY) / 2 });
+    } else if (currentTool === 'line') {
+      drawShape.set({ x2: p.x, y2: p.y });
+    }
+    fc.renderAll();
+  });
+
+  fc.on('mouse:up', () => {
+    if (!isDrawingShape || !drawShape) return;
+    isDrawingShape = false;
+    drawShape.set({ selectable: true, evented: true });
+    fc.setActiveObject(drawShape);
+    drawShape = null;
+    fc.renderAll();
+    pushUndo(pageIdx);
+    updateObjectCount();
+  });
+
+  // ── Selection panel sync ──
+  fc.on('selection:created', opt => updateSelectionPanel(opt.selected[0]));
+  fc.on('selection:updated', opt => updateSelectionPanel(opt.selected[0]));
+  fc.on('selection:cleared', () => clearSelectionPanel());
+  fc.on('object:modified', opt => { pushUndo(pageIdx); updateSelectionPanel(opt.target); updateObjectCount(); });
+  fc.on('path:created', () => { pushUndo(pageIdx); updateObjectCount(); });
+}
+
+// =====================================================================
+// TOOLS
+// =====================================================================
+const ALL_TOOLS = ['select','text','edittext','highlight','whiteout','draw','rect','ellipse','line','erase'];
+
+function setTool(tool) {
+  currentTool = tool;
+
+  ALL_TOOLS.forEach(t => {
+    const b = document.getElementById('btn-' + t);
+    if (b) b.classList.remove('active');
+  });
+  const btn = document.getElementById('btn-' + tool);
+  if (btn) btn.classList.add('active');
+
+  canvases.forEach(fc => {
+    fc.isDrawingMode = (tool === 'draw');
+    if (tool === 'draw') {
+      fc.freeDrawingBrush.color = document.getElementById('stroke-color').value;
+      fc.freeDrawingBrush.width = parseInt(document.getElementById('stroke-width').value);
+    }
+    fc.selection = (tool === 'select' || tool === 'edittext');
+
+    // In edittext mode, allow text overlays to be selectable & interactive
+    if (tool === 'edittext') {
+      fc.getObjects().forEach(obj => {
+        if (obj.data && obj.data.type === 'original-text') {
+          obj.selectable = true;
+          obj.evented = true;
+        }
+      });
+    }
+  });
+
+  if (tool === 'erase') {
+    canvases.forEach(fc => fc.on('mouse:down', eraseOnClick));
+  } else {
+    canvases.forEach(fc => fc.off('mouse:down', eraseOnClick));
+  }
+
+  document.getElementById('status-tool').innerHTML = `Tool: <b>${tool}</b>`;
+}
+
+function eraseOnClick(opt) {
+  if (!opt.target) return;
+  if (opt.target.data && opt.target.data.type === 'original-text') return; // don't erase PDF text overlays via erase tool
+  const fc = opt.target.canvas;
+  const idx = canvases.indexOf(fc);
+  fc.remove(opt.target);
+  pushUndo(idx);
+  updateObjectCount();
+  clearSelectionPanel();
+}
+
+// =====================================================================
+// ADD NEW TEXT
+// =====================================================================
+function addNewText(fc, x, y, pageIdx) {
+  const itext = new fabric.IText('Type here', {
+    left: x, top: y,
+    fill: document.getElementById('text-color').value,
+    fontSize: parseInt(document.getElementById('font-size').value) || 18,
+    fontFamily: document.getElementById('font-family').value,
+    fontWeight: isBold ? 'bold' : 'normal',
+    fontStyle: isItalic ? 'italic' : 'normal',
+    editable: true,
+    hasControls: true,
+    data: { type: 'new-text' },
+  });
+  fc.add(itext);
+  fc.setActiveObject(itext);
+  itext.enterEditing();
+  itext.selectAll();
+  pushUndo(pageIdx);
+  updateObjectCount();
+}
+
+// =====================================================================
+// IMAGE INSERT
+// =====================================================================
+function insertImage(input) {
+  if (!input.files[0] || !canvases.length) return;
+  const reader = new FileReader();
+  reader.onload = e => {
+    fabric.Image.fromURL(e.target.result, img => {
+      const fc = canvases[currentPage];
+      const scale = Math.min(fc.width / img.width / 2, fc.height / img.height / 2, 1);
+      img.scale(scale).set({ left: 40, top: 40 });
+      fc.add(img);
+      fc.setActiveObject(img);
+      pushUndo(currentPage);
+      updateObjectCount();
+      fc.renderAll();
+    });
+  };
+  reader.readAsDataURL(input.files[0]);
+  input.value = '';
+}
+
+// =====================================================================
+// UNDO / REDO
+// =====================================================================
+function pushUndo(pageIdx) {
+  if (!canvases[pageIdx]) return;
+  const json = JSON.stringify(canvases[pageIdx].toJSON(['selectable','evented','data','lockMovementX','lockMovementY','lockScalingX','lockScalingY']));
+  undoStacks[pageIdx] = undoStacks[pageIdx] || [];
+  redoStacks[pageIdx] = redoStacks[pageIdx] || [];
+  undoStacks[pageIdx].push(json);
+  if (undoStacks[pageIdx].length > 60) undoStacks[pageIdx].shift();
+  redoStacks[pageIdx] = [];
+}
+
+function undoAction() {
+  const fc = canvases[currentPage];
+  if (!fc || !undoStacks[currentPage] || !undoStacks[currentPage].length) return;
+  const cur = JSON.stringify(fc.toJSON(['selectable','evented','data','lockMovementX','lockMovementY','lockScalingX','lockScalingY']));
+  redoStacks[currentPage].push(cur);
+  const prev = undoStacks[currentPage].pop();
+  fc.loadFromJSON(prev, () => { restoreTextOverlayVisuals(fc); fc.renderAll(); updateObjectCount(); });
+}
+
+function redoAction() {
+  const fc = canvases[currentPage];
+  if (!fc || !redoStacks[currentPage] || !redoStacks[currentPage].length) return;
+  const cur = JSON.stringify(fc.toJSON(['selectable','evented','data','lockMovementX','lockMovementY','lockScalingX','lockScalingY']));
+  undoStacks[currentPage].push(cur);
+  const next = redoStacks[currentPage].pop();
+  fc.loadFromJSON(next, () => { restoreTextOverlayVisuals(fc); fc.renderAll(); updateObjectCount(); });
+}
+
+// After undo/redo, restore visual state of text overlays based on their data.modified flag
+function restoreTextOverlayVisuals(fc) {
+  fc.getObjects().forEach(obj => {
+    if (!obj.data || obj.data.type !== 'original-text') return;
+    if (obj.data.modified && obj.text !== obj.data.originalText) {
+      obj.set({ fill: '#000000', backgroundColor: 'rgba(255,255,255,0.98)', borderColor: 'transparent' });
+    } else {
+      obj.data.modified = false;
+      obj.set({ fill: 'transparent', backgroundColor: 'transparent', borderColor: 'transparent' });
+    }
+  });
+}
+
+// =====================================================================
+// SELECTION PANEL
+// =====================================================================
+function updateSelectionPanel(obj) {
+  if (!obj) { clearSelectionPanel(); return; }
+  document.getElementById('no-selection').style.display = 'none';
+  document.getElementById('selection-props').style.display = 'block';
+  document.getElementById('prop-x').value = Math.round(obj.left || 0);
+  document.getElementById('prop-y').value = Math.round(obj.top || 0);
+  document.getElementById('prop-w').value = Math.round(obj.getScaledWidth ? obj.getScaledWidth() : 0);
+  document.getElementById('prop-h').value = Math.round(obj.getScaledHeight ? obj.getScaledHeight() : 0);
+  document.getElementById('prop-rot').value = Math.round(obj.angle || 0);
+  document.getElementById('prop-opacity').value = Math.round((obj.opacity || 1) * 100);
+  const fc = obj.fill;
+  if (fc && fc !== 'transparent') document.getElementById('prop-fill').value = rgbToHex(fc);
+  const sc = obj.stroke;
+  if (sc && sc !== 'transparent') document.getElementById('prop-stroke').value = rgbToHex(sc);
+}
+
+function clearSelectionPanel() {
+  document.getElementById('no-selection').style.display = 'block';
+  document.getElementById('selection-props').style.display = 'none';
+}
+
+function applyProp(prop, value) {
+  const fc = canvases[currentPage];
+  const obj = fc && fc.getActiveObject();
+  if (!obj) return;
+  obj.set(prop, parseFloat(value));
+  fc.renderAll();
+  pushUndo(currentPage);
+}
+
+function applyOpacityProp(value) {
+  const fc = canvases[currentPage];
+  const obj = fc && fc.getActiveObject();
+  if (!obj) return;
+  obj.set('opacity', parseFloat(value) / 100);
+  fc.renderAll();
+  pushUndo(currentPage);
+}
+
+function rgbToHex(color) {
+  if (!color || color === 'transparent') return '#000000';
+  if (color.startsWith('#')) return color.slice(0, 7);
+  const m = color.match(/rgba?\((\d+),\s*(\d+),\s*(\d+)/);
+  if (!m) return '#000000';
+  return '#' + [m[1], m[2], m[3]].map(x => (+x).toString(16).padStart(2, '0')).join('');
+}
+
+// =====================================================================
+// TOOLBAR SYNC
+// =====================================================================
+document.getElementById('stroke-width').addEventListener('input', function() { document.getElementById('sw-val').textContent = this.value; });
+
+function updatePropFromToolbar() {
+  canvases.forEach(fc => {
+    if (fc.isDrawingMode) {
+      fc.freeDrawingBrush.color = document.getElementById('stroke-color').value;
+      fc.freeDrawingBrush.width = parseInt(document.getElementById('stroke-width').value);
+    }
+  });
+  const fc = canvases[currentPage];
+  const obj = fc && fc.getActiveObject();
+  if (!obj) return;
+  const isText = obj.type === 'i-text' || obj.type === 'text' || obj.type === 'textbox';
+  if (isText) {
+    obj.set({ fill: document.getElementById('text-color').value, fontSize: parseInt(document.getElementById('font-size').value), fontFamily: document.getElementById('font-family').value });
+  } else {
+    obj.set({ stroke: document.getElementById('stroke-color').value, fill: document.getElementById('no-fill').checked ? 'transparent' : document.getElementById('fill-color').value, strokeWidth: parseInt(document.getElementById('stroke-width').value) });
+  }
+  fc.renderAll();
+  pushUndo(currentPage);
+}
+
+function updateOpacity(val) {
+  document.getElementById('op-val').textContent = val + '%';
+  const fc = canvases[currentPage];
+  const obj = fc && fc.getActiveObject();
+  if (!obj) return;
+  obj.set('opacity', val / 100);
+  fc.renderAll();
+}
+
+function toggleBold() {
+  isBold = !isBold;
+  document.getElementById('bold-btn').classList.toggle('active', isBold);
+  const fc = canvases[currentPage];
+  const obj = fc && fc.getActiveObject();
+  if (obj && (obj.type === 'i-text' || obj.type === 'text')) { obj.set('fontWeight', isBold ? 'bold' : 'normal'); fc.renderAll(); pushUndo(currentPage); }
+}
+function toggleItalic() {
+  isItalic = !isItalic;
+  document.getElementById('italic-btn').classList.toggle('active', isItalic);
+  const fc = canvases[currentPage];
+  const obj = fc && fc.getActiveObject();
+  if (obj && (obj.type === 'i-text' || obj.type === 'text')) { obj.set('fontStyle', isItalic ? 'italic' : 'normal'); fc.renderAll(); pushUndo(currentPage); }
+}
+
+// =====================================================================
+// ZOOM
+// =====================================================================
+function zoomIn() { zoom = Math.min(zoom + 0.15, 3); applyZoom(); }
+function zoomOut() { zoom = Math.max(zoom - 0.15, 0.25); applyZoom(); }
+function zoomReset() { zoom = 1; applyZoom(); }
+function applyZoom() {
+  document.getElementById('zoom-display').textContent = Math.round(zoom * 100) + '%';
+  canvases.forEach((fc, i) => {
+    const w = pageWrappers[i];
+    if (!w) return;
+    w.style.transform = `scale(${zoom})`;
+    w.style.transformOrigin = 'top center';
+    w.style.marginBottom = ((fc.height * zoom) - fc.height) + 'px';
+  });
+}
+
+// =====================================================================
+// PAGE NAV
+// =====================================================================
+function scrollToPage(idx) {
+  currentPage = idx;
+  highlightPage(idx);
+  pageWrappers[idx] && pageWrappers[idx].scrollIntoView({ behavior: 'smooth', block: 'center' });
+  updateStatus();
+}
+function highlightPage(idx) {
+  document.querySelectorAll('.page-thumb').forEach((t, i) => t.classList.toggle('active', i === idx));
+}
+document.getElementById('canvas-area').addEventListener('scroll', function() {
+  const aTop = this.getBoundingClientRect().top;
+  let closest = 0, minD = Infinity;
+  pageWrappers.forEach((w, i) => {
+    const d = Math.abs(w.getBoundingClientRect().top - aTop - 60);
+    if (d < minD) { minD = d; closest = i; }
+  });
+  if (closest !== currentPage) { currentPage = closest; highlightPage(closest); updateStatus(); }
+});
+
+// =====================================================================
+// EXPORT PDF  (flatten approach — bulletproof)
+// =====================================================================
+// Strategy: for each page, snapshot the Fabric canvas (transparent bg)
+// as a PNG and stamp it on top of the original PDF page via pdf-lib.
+// Transparent pixels let the original content show through; edits
+// (shapes, text, modified overlays) are fully opaque and land on top.
+// No coordinate math, no per-object rendering — just two canvas layers.
+// =====================================================================
+async function exportPDF() {
+  if (!pdfBytes || !canvases.length) { showToast('No PDF loaded'); return; }
+  showLoading('Exporting PDF...');
+  try {
+    // pdfBytes is a Uint8Array copy — safe to reuse (not detached)
+    const srcDoc = await PDFLib.PDFDocument.load(pdfBytes);
+    const outDoc = await PDFLib.PDFDocument.create();
+
+    const numPages = Math.min(srcDoc.getPageCount(), canvases.length);
+
+    for (let i = 0; i < numPages; i++) {
+      updateLoadingText(`Exporting page ${i + 1} of ${numPages}…`);
+
+      // Copy original page into the output doc
+      const [copied] = await outDoc.copyPages(srcDoc, [i]);
+      outDoc.addPage(copied);
+      const outPage = outDoc.getPage(i);
+      const { width: pdfW, height: pdfH } = outPage.getSize();
+
+      const fc = canvases[i];
+
+      // Check whether this page has any visible edits
+      const hasEdits = fc.getObjects().some(obj => {
+        if (!obj.data) return true;                                      // user-added object
+        if (obj.data.type !== 'original-text') return true;             // user-added object
+        return obj.data.modified && obj.text !== obj.data.originalText; // changed overlay
+      });
+      if (!hasEdits) continue; // nothing to overlay — keep original page as-is
+
+      // Render the Fabric canvas to a PNG with transparent background.
+      // Unmodified text overlays (fill:'transparent') are invisible →
+      // the original PDF text shows through. Edits are fully visible.
+      const savedBg = fc.backgroundColor;
+      fc.backgroundColor = '';   // force transparent background for export
+      const dataURL = fc.toDataURL({ format: 'png', multiplier: 1 });
+      fc.backgroundColor = savedBg;
+
+      const b64 = dataURL.split(',')[1];
+      if (!b64) continue;
+      const pngBytes = Uint8Array.from(atob(b64), c => c.charCodeAt(0));
+
+      // Embed and draw the overlay at full page size.
+      // pdf-lib draws images with (x,y) at bottom-left; our canvas origin
+      // is top-left — pdf-lib handles the flip automatically.
+      const pngImage = await outDoc.embedPng(pngBytes);
+      outPage.drawImage(pngImage, { x: 0, y: 0, width: pdfW, height: pdfH });
+    }
+
+    const resultBytes = await outDoc.save();
+    downloadBytes(resultBytes, 'edited.pdf');
+    showToast('PDF exported successfully!');
+  } catch (err) {
+    console.error('Export failed:', err);
+    showToast('Export error: ' + err.message);
+  } finally {
+    hideLoading();
+  }
+}
+
+function downloadBytes(bytes, filename) {
+  const url = URL.createObjectURL(new Blob([bytes], { type: 'application/pdf' }));
+  const a = Object.assign(document.createElement('a'), { href: url, download: filename });
+  a.click();
+  setTimeout(() => URL.revokeObjectURL(url), 5000);
+}
+
+// =====================================================================
+// STATUS HELPERS
+// =====================================================================
+function updateStatus() {
+  document.getElementById('status-page').innerHTML = `Page: <b>${currentPage + 1} / ${canvases.length || '—'}</b>`;
+  updateObjectCount();
+}
+function updateObjectCount() {
+  // Count only non-overlay objects for the status bar
+  const count = canvases.reduce((s, fc) => s + fc.getObjects().filter(o => !o.data || o.data.type !== 'original-text').length, 0);
+  document.getElementById('status-objects').innerHTML = `Edits: <b>${count}</b>`;
+}
+function showLoading(msg) { document.getElementById('loading-text').textContent = msg; document.getElementById('loading').classList.remove('hidden'); }
+function updateLoadingText(msg) { document.getElementById('loading-text').textContent = msg; }
+function hideLoading() { document.getElementById('loading').classList.add('hidden'); }
+function showToast(msg) {
+  const t = document.getElementById('toast');
+  t.textContent = msg; t.classList.add('show');
+  setTimeout(() => t.classList.remove('show'), 3200);
+}
+
+// =====================================================================
+// KEYBOARD SHORTCUTS
+// =====================================================================
+document.addEventListener('keydown', e => {
+  const tag = document.activeElement.tagName;
+  if (tag === 'INPUT' || tag === 'SELECT' || tag === 'TEXTAREA') return;
+  const fc = canvases[currentPage];
+  const active = fc && fc.getActiveObject();
+  if (active && active.type === 'i-text' && active.isEditing) return;
+
+  if (e.ctrlKey || e.metaKey) {
+    if (e.key === 'z') { e.preventDefault(); undoAction(); return; }
+    if (e.key === 'y' || (e.shiftKey && e.key === 'z')) { e.preventDefault(); redoAction(); return; }
+    if (e.key === 's') { e.preventDefault(); exportPDF(); return; }
+    if (e.key === 'c' && active) { active.clone(c => { window._clipboard = c; }); return; }
+    if (e.key === 'v' && window._clipboard) {
+      window._clipboard.clone(c => {
+        c.set({ left: c.left + 20, top: c.top + 20, evented: true, data: { type: 'new-text' } });
+        fc.add(c); fc.setActiveObject(c); fc.renderAll();
+        pushUndo(currentPage); updateObjectCount();
+      });
+      return;
+    }
+  }
+
+  switch (e.key) {
+    case 'v': case 'V': setTool('select'); break;
+    case 't': case 'T': setTool('text'); break;
+    case 'e': case 'E': setTool('edittext'); break;
+    case 'd': case 'D': setTool('draw'); break;
+    case 'r': case 'R': setTool('rect'); break;
+    case 'h': case 'H': setTool('highlight'); break;
+    case 'w': case 'W': setTool('whiteout'); break;
+    case 'x': case 'X': setTool('erase'); break;
+    case 'l': case 'L': setTool('line'); break;
+    case 'Delete': case 'Backspace':
+      if (fc && active && (!active.data || active.data.type !== 'original-text')) {
+        fc.remove(active); pushUndo(currentPage); updateObjectCount(); clearSelectionPanel();
+      }
+      break;
+    case 'Escape': setTool('select'); break;
+  }
+});
+</script>
+</body>
+</html>
